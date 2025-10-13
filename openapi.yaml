@@ -1,0 +1,630 @@
+openapi: 3.1.0
+info:
+  title: PD Tools Orchestrator API
+  version: 0.1.0
+  description: |
+    Orchestrates ProjectDiscovery CLI tools. Starts runs, streams stdout/stderr via SSE,
+    persists outputs to MariaDB, and exposes parsed results.
+servers:
+  - url: http://localhost:3000
+    description: Local development
+tags:
+  - name: Health
+  - name: Runs
+  - name: Tools
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                required: [ok]
+  /runs:
+    post:
+      tags: [Runs]
+      summary: Start a run (generic)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartRunRequest'
+      responses:
+        '200':
+          description: Run started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartRunResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    get:
+      tags: [Runs]
+      summary: List runs
+      parameters:
+        - in: query
+          name: tool
+          schema:
+            $ref: '#/components/schemas/ToolName'
+        - in: query
+          name: status
+          schema:
+            $ref: '#/components/schemas/RunStatus'
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 50
+      responses:
+        '200':
+          description: List of runs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Run'
+  /runs/{id}:
+    get:
+      tags: [Runs]
+      summary: Get run status/metadata
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Run metadata
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Run'
+                  - type: object
+                    properties:
+                      lastSeq:
+                        type: integer
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /runs/{id}/stream:
+    get:
+      tags: [Runs]
+      summary: Stream run output via Server-Sent Events (SSE)
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - in: query
+          name: sinceSeq
+          schema:
+            type: integer
+          description: Start streaming from the next sequence after this value
+      responses:
+        '200':
+          description: SSE stream of stdout/stderr chunks and a final done event
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE event stream with events 'stdout'|'stderr' and a final 'done'
+              examples:
+                sse:
+                  value: |
+                    :\n
+                    event: stdout
+                    data: {"seq":1,"stream":"stdout","data":"line 1"}
+
+                    event: stderr
+                    data: {"seq":2,"stream":"stderr","data":"warn"}
+
+                    event: done
+                    data: {"exitCode":0}
+  /runs/{id}/result:
+    get:
+      tags: [Runs]
+      summary: Get parsed results and artifacts
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Parsed results + artifacts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunResult'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /runs/{id}/stdin:
+    post:
+      tags: [Runs]
+      summary: Write data to the run's stdin
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                data:
+                  type: string
+              required: [data]
+      responses:
+        '200':
+          description: Written
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /runs/{id}/kill:
+    post:
+      tags: [Runs]
+      summary: Kill a running process
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Killed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+
+  /tools/httpx:
+    post:
+      tags: [Tools]
+      summary: Start httpx run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartHttpxRequest'
+      responses:
+        '200': { $ref: '#/components/responses/StartResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /tools/katana:
+    post:
+      tags: [Tools]
+      summary: Start katana run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartKatanaRequest'
+      responses:
+        '200': { $ref: '#/components/responses/StartResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /tools/naabu:
+    post:
+      tags: [Tools]
+      summary: Start naabu run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartNaabuRequest'
+      responses:
+        '200': { $ref: '#/components/responses/StartResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /tools/dnsx:
+    post:
+      tags: [Tools]
+      summary: Start dnsx run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartDnsxRequest'
+      responses:
+        '200': { $ref: '#/components/responses/StartResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /tools/shuffledns:
+    post:
+      tags: [Tools]
+      summary: Start shuffledns run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartShufflednsRequest'
+      responses:
+        '200': { $ref: '#/components/responses/StartResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /tools/asnmap:
+    post:
+      tags: [Tools]
+      summary: Start asnmap run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartAsnmapRequest'
+      responses:
+        '200': { $ref: '#/components/responses/StartResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /tools/cdncheck:
+    post:
+      tags: [Tools]
+      summary: Start cdncheck run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartCdncheckRequest'
+      responses:
+        '200': { $ref: '#/components/responses/StartResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /tools/nuclei:
+    post:
+      tags: [Tools]
+      summary: Start nuclei run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartNucleiRequest'
+      responses:
+        '200': { $ref: '#/components/responses/StartResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /tools/cvemap:
+    post:
+      tags: [Tools]
+      summary: Start cvemap run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartCvemapRequest'
+      responses:
+        '200': { $ref: '#/components/responses/StartResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /tools/aix:
+    post:
+      tags: [Tools]
+      summary: Start aix run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartAixRequest'
+      responses:
+        '200': { $ref: '#/components/responses/StartResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /tools/openrisk:
+    post:
+      tags: [Tools]
+      summary: Start openrisk run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartOpenriskRequest'
+      responses:
+        '200': { $ref: '#/components/responses/StartResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+components:
+  parameters:
+    RunId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        description: ULID of the run
+
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                oneOf:
+                  - type: string
+                  - type: object
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: Not found
+    StartResponse:
+      description: Run started
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/StartRunResponse'
+
+  schemas:
+    ToolName:
+      type: string
+      enum: [httpx, katana, naabu, dnsx, shuffledns, asnmap, cdncheck, wappalyzer, nuclei, cvemap, aix, openrisk]
+    RunStatus:
+      type: string
+      enum: [queued, running, completed, failed, killed]
+    StdinMode:
+      type: string
+      enum: [none, pipe, file]
+
+    Run:
+      type: object
+      properties:
+        id: { type: string }
+        tool: { $ref: '#/components/schemas/ToolName' }
+        command: { type: string }
+        argsJson: { description: Normalized args, type: object, additionalProperties: true }
+        stdinMode: { $ref: '#/components/schemas/StdinMode' }
+        stdinBytes: { type: integer }
+        workdir: { type: string }
+        status: { $ref: '#/components/schemas/RunStatus' }
+        exitCode: { type: integer, nullable: true }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        binaryPath: { type: string }
+        binaryVersion: { type: string, nullable: true }
+        errorMsg: { type: string, nullable: true }
+        createdBy: { type: string, nullable: true }
+        tags: { type: object, nullable: true, additionalProperties: true }
+
+    Artifact:
+      type: object
+      properties:
+        id: { type: integer }
+        runId: { type: string }
+        kind:
+          type: string
+          enum: [file, jsonl, screenshot, report, other]
+        name: { type: string }
+        path: { type: string }
+        bytes: { type: integer }
+        sha256: { type: string }
+        meta: { type: object, additionalProperties: true, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    RunResult:
+      type: object
+      properties:
+        run:
+          $ref: '#/components/schemas/Run'
+        results:
+          type: array
+          items:
+            type: object
+            description: Tool-specific parsed row
+        artifacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Artifact'
+
+    StartRunRequest:
+      type: object
+      required: [tool]
+      properties:
+        tool:
+          $ref: '#/components/schemas/ToolName'
+        argv:
+          type: array
+          items: { type: string }
+        input:
+          type: object
+          properties:
+            text: { type: string }
+            list:
+              type: array
+              items: { type: string }
+            file: { type: string }
+        options:
+          type: object
+          properties:
+            workdir: { type: string }
+            env:
+              type: object
+              additionalProperties: { type: string }
+            createdBy: { type: string }
+            tags:
+              type: object
+              additionalProperties: true
+
+    StartRunResponse:
+      type: object
+      properties:
+        runId:
+          type: string
+      required: [runId]
+
+    StartHttpxRequest:
+      type: object
+      required: [targets]
+      properties:
+        targets:
+          type: array
+          items: { type: string }
+        flags:
+          type: object
+          properties:
+            techDetect: { type: boolean }
+            statusCode: { type: boolean }
+            contentType: { type: boolean }
+            title: { type: boolean }
+            screenshot: { type: boolean }
+        extra:
+          type: array
+          items: { type: string }
+
+    StartKatanaRequest:
+      type: object
+      required: [urls]
+      properties:
+        urls:
+          type: array
+          items: { type: string }
+        flags:
+          type: object
+          properties:
+            techDetect: { type: boolean }
+        extra:
+          type: array
+          items: { type: string }
+
+    StartNaabuRequest:
+      type: object
+      required: [hosts]
+      properties:
+        hosts:
+          type: array
+          items: { type: string }
+        flags:
+          type: object
+          properties:
+            json: { type: boolean }
+            topPorts: { type: string }
+        extra:
+          type: array
+          items: { type: string }
+
+    StartDnsxRequest:
+      type: object
+      properties:
+        domains:
+          type: array
+          items: { type: string }
+        list:
+          type: array
+          items: { type: string }
+        flags:
+          type: object
+          properties:
+            json: { type: boolean }
+        extra:
+          type: array
+          items: { type: string }
+
+    StartShufflednsRequest:
+      type: object
+      required: [domain]
+      properties:
+        domain: { type: string }
+        wordlist: { type: string }
+        resolvers: { type: string }
+        mode:
+          type: string
+          enum: [bruteforce, resolve, filter]
+        flags:
+          type: object
+          properties:
+            json: { type: boolean }
+        extra:
+          type: array
+          items: { type: string }
+
+    StartAsnmapRequest:
+      type: object
+      required: [input]
+      properties:
+        input:
+          oneOf:
+            - type: array
+              items: { type: string }
+            - type: object
+              properties:
+                asn:
+                  type: array
+                  items: { type: string }
+                ip:
+                  type: array
+                  items: { type: string }
+                domain:
+                  type: array
+                  items: { type: string }
+                org:
+                  type: array
+                  items: { type: string }
+        json: { type: boolean }
+
+    StartCdncheckRequest:
+      type: object
+      required: [input]
+      properties:
+        input:
+          type: array
+          items: { type: string }
+        json: { type: boolean }
+
+    StartNucleiRequest:
+      type: object
+      properties:
+        targets:
+          type: array
+          items: { type: string }
+        file: { type: string }
+        templates:
+          type: array
+          items: { type: string }
+        severity:
+          type: array
+          items: { type: string }
+        extra:
+          type: array
+          items: { type: string }
+
+    StartCvemapRequest:
+      type: object
+      required: [query]
+      properties:
+        query: { type: string }
+        json: { type: boolean }
+        detailed: { type: boolean }
+
+    StartAixRequest:
+      type: object
+      required: [prompt]
+      properties:
+        prompt: { type: string }
+        model: { type: string }
+        provider: { type: string }
+        extra:
+          type: array
+          items: { type: string }
+
+    StartOpenriskRequest:
+      type: object
+      required: [nucleiFiles]
+      properties:
+        nucleiFiles:
+          type: array
+          items: { type: string }
+
